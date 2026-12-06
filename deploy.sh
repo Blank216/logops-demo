@@ -86,4 +86,3 @@ mv -f -- "$journal/report.md" "$journal/summary.csv" out/
 mv -f -- "$journal/current.yml" out/.last-compose.yml
 changed=0
 log "部署完成，访问 http://localhost:$WEB_PORT/"
-
