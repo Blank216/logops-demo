@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 log() { printf '[%s] %s\n' "$(date '+%F %T %z')" "$*"; }
 die() { log "$*" >&2; exit 1; }
-trap 'status=$?; log "${0##*/} 第 ${LINENO} 行失败（退出码 $status）" >&2' ERR
+report_error() { log "${0##*/} 第 $2 行失败（退出码 $1）" >&2; }
+trap 'report_error "$?" "$LINENO"' ERR
 
 compose() { docker compose --env-file .env -f compose.yml "$@"; }
 
@@ -16,7 +17,9 @@ load_config() {
   [[ ${COMPOSE_PROJECT_NAME-} =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die '.env 中的 COMPOSE_PROJECT_NAME 无效'
   [[ -n ${BASE_IMAGE-} ]] || die '.env 缺少 BASE_IMAGE'
   valid_port "${WEB_PORT-}" || die '.env 中的 WEB_PORT 无效'
-  valid_port "${CONTAINER_PORT-}" && (( CONTAINER_PORT >= 1024 )) || die '.env 中的 CONTAINER_PORT 应为 1024–65535'
+  if ! valid_port "${CONTAINER_PORT-}" || (( CONTAINER_PORT < 1024 )); then
+    die '.env 中的 CONTAINER_PORT 应为 1024–65535'
+  fi
   export COMPOSE_PROJECT_NAME WEB_PORT CONTAINER_PORT BASE_IMAGE
 }
 

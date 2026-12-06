@@ -6,7 +6,7 @@ source "$ROOT/conf/common.sh"
 usage() { printf '用法：./analyze.sh --log 日志文件 [--top 正整数] [--out 目录]\n'; }
 bad_args() { printf '%s\n' "$*" >&2; usage >&2; exit 2; }
 
-input= top=10 output="$ROOT/out"
+input='' top=10 output="$ROOT/out"
 while (( $# )); do
   case "$1" in
     --help) usage; exit 0 ;;

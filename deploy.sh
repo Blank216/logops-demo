@@ -15,7 +15,7 @@ mkdir -p out data/logs
 exec 9>out/.deploy.lock
 flock 9
 journal=$(mktemp -d out/.deploy.XXXXXX)
-changed=0 previous= old_image= old_state=
+changed=0 previous='' old_image='' old_state=''
 export LOGOPS_IMAGE=logops-web:1.0
 rollback_image="${COMPOSE_PROJECT_NAME}-web:rollback"
 rollback() {
@@ -62,7 +62,9 @@ fi
 docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 ||
   die "缺少本机基础镜像 $BASE_IMAGE，请先用 docker load 导入"
 nginx_ids=$(docker run --rm --pull=never --entrypoint sh "$BASE_IMAGE" -c 'printf "%s:%s" "$(id -u nginx)" "$(id -g nginx)"')
-[[ $nginx_ids =~ ^[0-9]+:[0-9]+$ ]] && [[ $nginx_ids != 0:* ]] || die '基础镜像缺少非 root nginx 用户'
+if [[ ! $nginx_ids =~ ^[0-9]+:[0-9]+$ || $nginx_ids == 0:* ]]; then
+  die '基础镜像缺少非 root nginx 用户'
+fi
 if [[ ! -e data/logs/access.log ]]; then (set -o noclobber; : > data/logs/access.log); fi
 [[ -f data/logs/access.log && ! -L data/logs/access.log ]] || die 'access.log 必须是普通文件'
 if [[ $(stat -c '%u:%g:%a' data/logs/access.log) != "$nginx_ids:644" ]]; then
