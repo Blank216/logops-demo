@@ -73,7 +73,8 @@ if [[ $(stat -c '%u:%g:%a' data/logs/access.log) != "$nginx_ids:644" ]]; then
     "$BASE_IMAGE" -c 'chown "$1" /logops-access.log && chmod 644 /logops-access.log' sh "$nginx_ids"
 fi
 log '构建 Web 镜像'
-compose build web
+# Docker 24/29 的经典构建器直接使用本机已导入的基础镜像。
+COMPOSE_BAKE=false DOCKER_BUILDKIT=0 compose build web
 changed=1
 log '启动 Web 并等待健康检查'
 compose up -d --no-build --wait --wait-timeout 90 web
