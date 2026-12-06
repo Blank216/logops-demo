@@ -1,0 +1,38 @@
+worker_processes 1;
+pid /tmp/logops-nginx.pid;
+error_log /dev/stderr warn;
+
+events { worker_connections 256; }
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    client_body_temp_path /tmp/body;
+    proxy_temp_path /tmp/proxy;
+    fastcgi_temp_path /tmp/fastcgi;
+    uwsgi_temp_path /tmp/uwsgi;
+    scgi_temp_path /tmp/scgi;
+
+    server {
+        listen $CONTAINER_PORT;
+        root /usr/share/nginx/html;
+        access_log /var/log/logops/access.log combined;
+
+        location = /healthz {
+            access_log off;
+            default_type text/plain;
+            return 200 "ok\n";
+        }
+
+        location = /report/report.md {
+            types {}
+            default_type text/plain;
+            charset utf-8;
+        }
+        location = /report/summary.csv {
+            default_type text/csv;
+            charset utf-8;
+        }
+        location /report/ { return 404; }
+    }
+}

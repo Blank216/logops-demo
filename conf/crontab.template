@@ -1,0 +1,4 @@
+# BEGIN LOGOPS @KEY@
+*/5 * * * * @COMMAND@ --check >> @LOG@ 2>&1
+10 1 * * * @COMMAND@ --report >> @LOG@ 2>&1
+# END LOGOPS @KEY@

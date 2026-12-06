@@ -1,0 +1,6 @@
+**
+!Dockerfile
+!conf/
+!conf/nginx.conf.template
+!conf/entrypoint.sh
+!conf/index.html
