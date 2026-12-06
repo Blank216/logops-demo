@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 log() { printf '[%s] %s\n' "$(date '+%F %T %z')" "$*"; }
 die() { log "$*" >&2; exit 1; }
-report_error() { log "${0##*/} 第 $2 行失败（退出码 $1）" >&2; }
-trap 'report_error "$?" "$LINENO"' ERR
+report_error() { log "$2 第 $3 行失败（退出码 $1）" >&2; }
+trap 'report_error "$?" "${BASH_SOURCE[0]}" "$LINENO"' ERR
 
 compose() { docker compose --env-file .env -f compose.yml "$@"; }
 

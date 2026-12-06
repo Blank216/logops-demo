@@ -4,7 +4,7 @@
 
 ## 从克隆到访问
 
-准备 Ubuntu 22.04、Docker Engine、Compose v2、cron、curl 和常用 Linux 命令。当前用户须有 Docker 权限，且 cron 服务须运行。课程目标环境为 Docker 24。断网演示前，把已有的 Nginx Alpine 镜像导入 Docker，例如 `docker load -i /mnt/hgfs/dockerfiles/nginx-alpine-linux-amd64.tar`。用 `docker image ls` 确认实际标签，必要时在生成的 `.env` 中修改 `BASE_IMAGE`。
+准备 Ubuntu 22.04、Docker Engine、Compose v2、cron、curl 和常用 Linux 命令。当前用户须有 Docker 权限，且 cron 服务须运行。若当前图形终端早于加入 docker 组，先在该终端执行 `newgrp docker` 或重新登录 Ubuntu。课程目标环境为 Docker 24。断网演示前，把已有的 Nginx Alpine 镜像导入 Docker，例如 `docker load -i /mnt/hgfs/dockerfiles/nginx-alpine-linux-amd64.tar`。用 `docker image ls` 确认实际标签，必要时在生成的 `.env` 中修改 `BASE_IMAGE`。
 
 进入克隆后的 `logops` 目录，依次执行：
 

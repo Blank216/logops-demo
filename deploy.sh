@@ -16,7 +16,7 @@ exec 9>out/.deploy.lock
 flock 9
 journal=$(mktemp -d out/.deploy.XXXXXX)
 changed=0 previous='' old_image='' old_state=''
-export LOGOPS_IMAGE=logops-web:1.0
+image="$COMPOSE_PROJECT_NAME-web:1.0"
 rollback_image="${COMPOSE_PROJECT_NAME}-web:rollback"
 rollback() {
   local status=$?
@@ -25,16 +25,19 @@ rollback() {
     log '部署失败，开始回滚' >&2
     compose logs --tail 20 web >&2
     if [[ $old_image ]]; then
-      docker image tag "$old_image" "$LOGOPS_IMAGE"
-      docker compose -f "$journal/previous.yml" up -d --no-build --force-recreate --wait --wait-timeout 45 web
-      local restored=$?
+      local restored=0
+      if docker image tag "$old_image" "$image"; then
+        docker compose -f "$journal/previous.yml" up -d --no-build --force-recreate --wait --wait-timeout 45 web || restored=1
+      else
+        restored=1
+      fi
       if [[ $old_state != running ]]; then
         docker compose -f "$journal/previous.yml" stop web || restored=1
       fi
       if (( restored )); then log '回滚失败，请检查 Docker 服务和最近一次部署配置' >&2; fi
     else
       compose rm -s -f web || log '回滚失败，请检查 web 容器' >&2
-      if [[ $previous ]]; then docker image tag "$previous" "$LOGOPS_IMAGE"; fi
+      if [[ $previous ]]; then docker image tag "$previous" "$image"; fi
     fi
   fi
   if [[ $old_image ]]; then docker image rm "$rollback_image" >/dev/null 2>&1 || true; fi
@@ -46,7 +49,7 @@ trap 'exit 143' TERM
 
 compose config > "$journal/current.yml"
 old_container=$(compose ps -aq web)
-previous=$(docker image inspect -f '{{.Id}}' "$LOGOPS_IMAGE" 2>/dev/null || true)
+previous=$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null || true)
 if [[ $old_container ]]; then
   old_image=$(docker inspect -f '{{.Image}}' "$old_container")
   old_state=$(docker inspect -f '{{.State.Status}}' "$old_container")
@@ -54,8 +57,7 @@ if [[ $old_container ]]; then
   docker image tag "$old_image" "$rollback_image"
   old_config="$journal/current.yml"
   if [[ -f out/.last-compose.yml ]]; then old_config=out/.last-compose.yml; fi
-  sed "s|^    image: $LOGOPS_IMAGE$|    image: $rollback_image|" "$old_config" > "$journal/previous.yml"
-  grep -Fq "image: $rollback_image" "$journal/previous.yml" || die '无法准备回滚镜像配置'
+  cp -- "$old_config" "$journal/previous.yml"
 fi
 
 # Nginx 只需写访问日志文件，宿主机项目用户保留目录的管理权。

@@ -5,7 +5,7 @@ services:
       args:
         BASE_IMAGE: ${BASE_IMAGE:?请设置 BASE_IMAGE}
         CONTAINER_PORT: ${CONTAINER_PORT:?请设置 CONTAINER_PORT}
-    image: ${LOGOPS_IMAGE:-logops-web:1.0}
+    image: ${COMPOSE_PROJECT_NAME:?请设置 COMPOSE_PROJECT_NAME}-web:1.0
     restart: unless-stopped
     environment:
       CONTAINER_PORT: ${CONTAINER_PORT:?请设置 CONTAINER_PORT}
