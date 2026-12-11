@@ -88,16 +88,20 @@ csv() {
 
 {
   printf '# 访问日志分析报告\n\n生成时间：%s\n\n' "$(date -Iseconds)"
-  printf '| 指标 | 数值 |\n|---|---:|\n| 总请求数 | %s |\n| 独立 IP 数 | %s |\n| 5xx 总量 | %s |\n| 跳过的无效行 | %s |\n' "$total" "$unique" "$failures" "$invalid"
-  printf '\n## TOP %s URL\n\n| URL | 请求数 |\n|---|---:|\n' "$top"
+  printf '## 1 请求总量与有效性\n\n| 指标 | 数值 |\n|---|---:|\n| 总请求数 | %s |\n| 跳过的无效行 | %s |\n\n## 2 独立 IP\n\n| 指标 | 数值 |\n|---|---:|\n| 独立 IP 数 | %s |\n' "$total" "$invalid" "$unique"
+  printf '\n## 3 TOP %s URL\n\n| URL | 请求数 |\n|---|---:|\n' "$top"
   while read -r count url; do printf '| %s | %s |\n' "$(md_escape "$url")" "$count"; done < "$stage/top"
-  printf '\n## HTTP 状态码分布\n\n| 状态码 | 请求数 |\n|---|---:|\n'
+  printf '\n## 4 HTTP 状态码分布\n\n| 状态码 | 请求数 |\n|---|---:|\n'
   while read -r code count; do printf '| %s | %s |\n' "$code" "$count"; done < "$stage/status_sorted"
-  printf '\n## 5xx 请求明细\n\n| 日志行号 | 时间 | IP | 状态码 | URL |\n|---:|---|---|---:|---|\n'
-  while IFS=$'\t' read -r line stamp ip code url; do
-    printf '| %s | %s | %s | %s | %s |\n' "$line" "$stamp" "$(md_escape "$ip")" "$code" "$(md_escape "$url")"
-  done < "$stage/errors"
-  printf '\n## 按小时请求趋势\n\n| 日志当地小时 | 请求数 |\n|---|---:|\n'
+  printf '\n## 5 5xx 请求明细\n\n5xx 总量为 %s。\n\n| 日志行号 | 时间 | IP | 状态码 | URL |\n|---:|---|---|---:|---|\n' "$failures"
+  awk -F '\t' '{
+    for(i=3;i<=5;i++) {
+      gsub(/&/, "\\&amp;", $i); gsub(/</, "\\&lt;", $i)
+      gsub(/>/, "\\&gt;", $i); gsub(/\|/, "\\&#124;", $i)
+    }
+    printf "| %s | %s | %s | %s | %s |\n", $1,$2,$3,$4,$5
+  }' "$stage/errors"
+  printf '\n## 6 按小时请求趋势\n\n| 日志当地小时 | 请求数 |\n|---|---:|\n'
   while read -r hour count; do printf '| %s:00 | %s |\n' "$hour" "$count"; done < "$stage/hours"
 } > "$stage/report.md"
 

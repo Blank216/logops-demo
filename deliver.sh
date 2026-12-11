@@ -45,7 +45,7 @@ update_cron() (
   fi
   if ! cmp -s "$tmp/current" "$tmp/next"; then crontab "$tmp/next"; fi
   if [[ $action == install ]]; then
-    log '已配置每 5 分钟巡检和每天 01:10 出报告（Ubuntu 本地时间）'
+    log '已配置每 5 分钟巡检和每天 01:10 出报告（服务器本地时间）'
   else
     log '已移除本目录的 LogOps cron 任务'
   fi
@@ -60,7 +60,7 @@ case "${1-}" in
     if [[ ! -s $input ]]; then input=data/logs/sample.log; fi
     exec ./analyze.sh --log "$input" --out out ;;
   --install-cron)
-    systemctl is-active --quiet cron || die 'cron 服务未运行，请启动 cron 后重试'
+    cron_ready || die '请确认 crontab 和 cron/crond 可用'
     update_cron install ;;
   --remove-cron) update_cron remove ;;
   --help) usage ;;

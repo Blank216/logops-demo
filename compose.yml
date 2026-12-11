@@ -2,6 +2,8 @@ services:
   web:
     build:
       context: .
+      labels:
+        logops.directory: "${PWD}"
       args:
         BASE_IMAGE: ${BASE_IMAGE:?请设置 BASE_IMAGE}
         CONTAINER_PORT: ${CONTAINER_PORT:?请设置 CONTAINER_PORT}

@@ -1,0 +1,76 @@
+LogOps｜阿里云课堂六步演示
+先看登录横幅，记下本组项目名、端口、工作目录。照片里的 g12 和 8080 属于别组。
+命令在同一个 Linux 终端逐条运行。遇到意外报错先停下，尤其是部署失败时不要继续停容器。
+不要用 root、sudo、全局清理或修改别组容器。不要投屏显示 .env 全文。
+
+① 克隆并展示仓库
+老师允许离线交付时，先用 Workbench 将新版 logops.bundle 上传至 ~/work。
+若要求在线克隆，第二行改用 git clone 本组已更新的仓库地址 logops。已有同名目录先核对，别覆盖。
+cd ~/work
+git clone ./logops.bundle logops
+cd logops
+git --no-pager log -5 --oneline
+git ls-files | head -30
+grep -A2 '^\./init.sh$' README.md
+
+② 初始化两次，证明不会覆盖配置
+./init.sh
+grep -E '^(COMPOSE_PROJECT_NAME|WEB_PORT|BASE_IMAGE)=' .env
+sha256sum .env
+./init.sh
+sha256sum .env
+核对项目名、端口和前后两串哈希。缺少镜像时请老师确认可用的 Nginx Alpine 标签。
+
+③ 分析样例，抽查报表
+./analyze.sh --log data/logs/sample.log --top 10 --out out
+grep '^## ' out/report.md
+head -16 out/report.md
+head -18 out/summary.csv
+wc -l data/logs/sample.log
+cut -d' ' -f1 data/logs/sample.log | sort -u | wc -l
+awk '$9==500 {n++} END{print n+0}' data/logs/sample.log
+依次应为 100000、500、5000。wc 后有空格，-l 为小写字母 L。两份报表均含 5000 条 5xx 明细。
+
+④ 部署和访问
+允许安装本用户的定时任务时执行下一条。若老师不允许或服务不可用，改用 ./deploy.sh --sample --no-cron
+./deploy.sh --sample
+docker compose ps
+docker compose exec -T web whoami
+p=$(grep '^WEB_PORT=' .env | cut -d= -f2)
+curl -fsS http://127.0.0.1:$p/healthz
+curl -fsS http://127.0.0.1:$p/ -o /dev/null
+tail -1 data/logs/access.log
+./check.sh
+等到 healthy，用户应为 nginx，健康端点应答 ok。浏览器打开 http://老师提供的服务器地址:本组端口/
+展示首页、报告、CSV 和健康检查。首页为分析快照，真实请求追加在 access.log。
+若本机能访问但外部打不开，请老师核对公网入口与端口放行。不要自行换端口。
+
+⑤ 模拟故障并恢复（确认允许短暂停本组服务）
+docker compose stop web
+docker compose ps -a web
+./check.sh
+echo $?
+tail -n 3 out/alert.log
+预期退出码 1。echo 必须紧接巡检执行。下面立即恢复。
+docker compose start web
+docker compose ps
+等到 healthy 再执行，若仍为 starting，过几秒重查。
+./check.sh
+echo $?
+正常应为 0。若仍为 1，看磁盘、内存和端口告警。历史告警会保留。
+
+⑥ 验证挂载和持久化
+w=$(docker compose ps -q web)
+docker inspect -f '{{range .Mounts}}{{println .Type .Source .Destination}}{{end}}' "$w"
+sha256sum data/logs/sample.log out/report.md out/summary.csv > out/before
+wc -l data/logs/access.log out/report.md out/summary.csv
+docker compose restart web
+docker compose ps
+等到 healthy，再执行下面三条。
+sha256sum -c out/before
+wc -l data/logs/access.log out/report.md out/summary.csv
+./check.sh
+三项 OK 表示样例与报告内容未变。实时日志可能随请求增加，健康检查不写访问日志。
+讲解要点：日志目录可写，报告和配置只读，缓存用命名卷。单容器负责展示，宿主机脚本负责分析与巡检。
+
+收尾按老师要求执行。若需保留服务，不要停止。若需撤销本目录定时任务，用 ./deliver.sh --remove-cron。
