@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LogOps · 访问日志看板</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef3f7;color:#122b42;font:16px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,nav{width:min(94%,1300px);margin:auto}
+header{background:#102b43;color:white}
+nav,section,.row{display:flex;align-items:center;gap:18px}
+nav{min-height:68px;flex-wrap:wrap;padding:12px 0}
+strong{font-size:23px;margin-right:auto;letter-spacing:.5px}
+strong:before{content:"▥";color:#54ded0;margin-right:10px}
+a{color:white;text-decoration:none}a:hover{text-decoration:underline}
+section{justify-content:space-between;flex-wrap:wrap;margin:20px 0}
+h1,h2,p{margin:0}h1{font-size:29px}h2{font-size:19px;margin-bottom:14px}
+p,small{color:#526880;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+article{background:white;border:1px solid #dce5ed;border-radius:14px;padding:18px 22px;min-width:0}
+b{display:block;font-size:clamp(26px,3vw,42px);line-height:1.3}
+#charts{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;margin:16px 0}
+#ranking{grid-row:span 2}
+.row{margin:9px 0;gap:12px;font-size:16px}
+code{width:38%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px}
+.row span{min-width:68px;text-align:right;font-weight:600}
+.row em{font-style:normal;text-align:right;min-width:64px}
+i{display:block;flex:1;background:#edf2f5;height:10px;border-radius:5px;overflow:hidden}
+u{display:block;height:100%;background:#3274cd;border-radius:5px}
+#hours{display:flex;align-items:end;height:110px;gap:1%;margin-top:10px}
+#hours u{background:#05867f;flex:1;border-radius:3px 3px 0 0}
+footer{display:flex;justify-content:space-between;color:#536a82;font-size:13px}
+@media(max-width:800px){.grid{grid-template-columns:repeat(2,1fr)}#charts{grid-template-columns:1fr}article{padding:14px}nav{gap:12px;font-size:14px}strong{width:100%}}
+</style>
+<header><nav><strong>LogOps</strong><a href="/report/report.md">查看报告</a><a href="/report/summary.csv" download>下载 CSV</a><a href="/healthz">健康检查 ↗</a></nav></header>
+<main><section><h1>访问日志概览</h1><p id="note">正在读取最新报表…</p></section>
+<div class="grid" id="metrics"></div>
+<div id="charts" hidden style="display:none">
+<article id="ranking"><h2>热门请求路径</h2></article>
+<article id="status"><h2>HTTP 状态码</h2></article>
+<article><h2>每小时请求量</h2><small id="peak"></small><div id="hours"></div><footer><span>00 时</span><span>06 时</span><span>12 时</span><span>18 时</span><span>23 时</span></footer></article>
+</div></main>
+<script>
+const el=id=>document.getElementById(id)
+function add(parent,tag,value=''){
+ const node=document.createElement(tag)
+ node.textContent=value
+ parent.append(node)
+ return node
+}
+const fmt=n=>n.toLocaleString('zh-CN')
+async function load(){
+ const res=await fetch('/report/summary.csv',{cache:'no-store'})
+ if(!res.ok)throw Error()
+ const rows={metric:[],status:[],top_url:[],hour:[]}
+ for(const line of (await res.text()).split('\n')){
+  const m=line.trim().match(/^(metric|status|top_url|hour),"(.*)",(\d+)$/)
+  if(m)rows[m[1]].push([m[2].replace(/""/g,'"'),Number(m[3])])
+ }
+ const data=Object.fromEntries(rows.metric), total=data.total_requests
+ if(!Number.isFinite(total)||rows.hour.length!==24)throw Error()
+ const rate=n=>total?(100*n/total).toFixed(1)+'%':'—'
+ const client=rows.status.reduce((a,[k,n])=>a+(k.startsWith('4')?n:0),0)
+ el('note').textContent='报表快照 · 跳过 '+fmt(data.invalid_lines)+' 行无效日志'
+ for(const [label,n,txt,color] of [
+ ['总请求数',total,'有效日志','#122b42'],['独立 IP',data.unique_ips,'按来源地址去重','#087b73'],
+ ['4xx 客户端错误',client,'占比 '+rate(client),'#ab5806'],['5xx 服务端错误',data.errors_5xx,'占比 '+rate(data.errors_5xx),'#bf3747']]){
+  const card=add(el('metrics'),'article')
+  add(card,'p',label)
+  add(card,'b',fmt(n)).style.color=color
+  add(card,'small',txt)
+ }
+ for(const [id,list,max] of [['ranking',rows.top_url.slice(0,10),rows.top_url[0]?.[1]],['status',rows.status,total]]){
+  if(!list.length)add(el(id),'p','暂无请求')
+  for(const [key,n] of list){
+   const row=add(el(id),'div')
+   row.className='row'
+   add(row,'code',key).title=key
+   const bar=add(add(row,'i'),'u')
+   bar.style.width=100*n/(max||1)+'%'
+   if(id==='status')bar.style.background=({4:'#db821b',5:'#cf4652'})[key[0]]||'#07867f'
+   add(row,'span',fmt(n))
+   add(row,'em',rate(n))
+  }
+ }
+ const peak=Math.max(...rows.hour.map(x=>x[1]))
+ el('peak').textContent='每小时最高 '+fmt(peak)+' 次 · 按日志当地时间'
+ for(const [hour,n] of rows.hour){
+  const bar=add(el('hours'),'u')
+  bar.title=hour+' · '+fmt(n)
+  bar.style.height=100*n/(peak||1)+'%'
+ }
+ el('charts').hidden=false
+ el('charts').style.display='grid'
+}
+load().catch(()=>el('note').textContent='未能读取报表，请运行分析脚本后刷新页面。')
+</script></html>
