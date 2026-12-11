@@ -37,9 +37,6 @@ else
   [[ $COMPOSE_PROJECT_NAME =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die '项目名无效'
   valid_port "$WEB_PORT" || die '端口无效'
   base=nginx:alpine
-  if ! docker image inspect "$base" >/dev/null 2>&1 && docker image inspect nginx:1.25-alpine >/dev/null 2>&1; then
-    base=nginx:1.25-alpine
-  fi
   umask 077
   tmp=$(mktemp .env.XXXXXX)
   trap 'rm -f -- "$tmp"' EXIT
@@ -55,6 +52,6 @@ else
 fi
 load_config
 log "[4/4] 项目 $COMPOSE_PROJECT_NAME | 端口 $WEB_PORT | 基础镜像 $BASE_IMAGE"
-docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 || die "缺少 $BASE_IMAGE，请联系老师确认预装镜像，修改 .env 中 BASE_IMAGE 后重试"
+docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 || die "缺少 $BASE_IMAGE，请运行 bash offline/load.sh 并核对 .env 的 BASE_IMAGE"
 compose config -q
 log '初始化完成'

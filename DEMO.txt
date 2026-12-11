@@ -4,11 +4,11 @@ LogOps｜阿里云课堂六步演示
 不要用 root、sudo、全局清理或修改别组容器。不要投屏显示 .env 全文。
 
 ① 克隆并展示仓库
-老师允许离线交付时，先用 Workbench 将新版 logops.bundle 上传至 ~/work。
-若要求在线克隆，第二行改用 git clone 本组已更新的仓库地址 logops。已有同名目录先核对，别覆盖。
-cd ~/work
-git clone ./logops.bundle logops
+在本组工作目录下执行，若已经克隆过则进入原目录运行 git pull --ff-only。
+git clone https://github.com/Blank216/logops-demo.git logops
 cd logops
+bash offline/load.sh
+已有 .env 时请核对 BASE_IMAGE=nginx:alpine。遇到同名不同版本时请勿覆盖其他组镜像。
 git --no-pager log -5 --oneline
 git ls-files | head -30
 grep -A2 '^\./init.sh$' README.md

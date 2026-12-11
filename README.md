@@ -4,7 +4,7 @@
 
 ## 从克隆到访问
 
-在老师指定的工作区克隆仓库，进入项目。请使用本组账号，确认能访问 Docker、Compose v2 和本地 Nginx Alpine 镜像。首次初始化会读取 COMPOSE_PROJECT_NAME 与 WEB_PORT，缺少时按提示输入老师分配的项目名和端口。复用已有 .env 时请核对屏幕输出。优先使用 nginx:alpine，其次使用课堂预装的 nginx:1.25-alpine。
+在老师指定的工作区克隆仓库，进入项目。请使用本组账号，确认能访问 Docker、Compose v2 和本地 Nginx Alpine 镜像。首次初始化会读取 COMPOSE_PROJECT_NAME 与 WEB_PORT，缺少时按提示输入老师分配的项目名和端口。复用已有 .env 时请核对屏幕输出。仓库附带 Linux amd64 的 nginx:alpine 镜像（Nginx 1.31.9）。首次初始化前先执行以下导入命令。已有不同版本的同名镜像时脚本会停止，避免覆盖。已有 .env 时请确认 BASE_IMAGE=nginx:alpine。\n\n    bash offline/load.sh\n\n导入后按以下三步运行。网页代码在 conf/index.html 中，部署时本地构建，无需 docker pull。
 
 ```bash
 ./init.sh
