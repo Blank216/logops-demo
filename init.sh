@@ -32,8 +32,8 @@ log '[3/4] 核对本组配置'
 if [[ -f .env ]]; then
   log '.env 已存在，跳过'
 else
-  if [[ -z ${COMPOSE_PROJECT_NAME:-} ]]; then read -rp '老师分配的项目名：' COMPOSE_PROJECT_NAME || die '缺少项目名'; fi
-  if [[ -z ${WEB_PORT:-} ]]; then read -rp '老师分配的端口：' WEB_PORT || die '缺少端口'; fi
+  if [[ -z ${COMPOSE_PROJECT_NAME:-} ]]; then read -rp '项目名：' COMPOSE_PROJECT_NAME || die '缺少项目名'; fi
+  if [[ -z ${WEB_PORT:-} ]]; then read -rp '分配端口：' WEB_PORT || die '缺少端口'; fi
   [[ $COMPOSE_PROJECT_NAME =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die '项目名无效'
   valid_port "$WEB_PORT" || die '端口无效'
   base=nginx:alpine

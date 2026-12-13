@@ -117,4 +117,4 @@ flock 8
 mv -f -- "$journal/report.md" "$journal/summary.csv" out/
 mv -f -- "$journal/current.yml" out/.last-compose.yml
 changed=0
-log "部署完成，浏览器访问 http://<老师提供的服务器地址>:$WEB_PORT/"
+log "部署完成"
