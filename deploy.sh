@@ -115,6 +115,7 @@ fi
 exec 8>out/.analyze.lock
 flock 8
 mv -f -- "$journal/report.md" "$journal/summary.csv" out/
+archive_reports
 mv -f -- "$journal/current.yml" out/.last-compose.yml
 changed=0
-log "部署完成"
+log "部署完成，访问地址：http://$PUBLIC_HOST:$WEB_PORT/"

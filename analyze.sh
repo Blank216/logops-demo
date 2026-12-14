@@ -120,5 +120,17 @@ csv() {
 } > "$stage/summary.csv"
 chmod 644 "$stage/report.md" "$stage/summary.csv"
 mv -f -- "$stage/report.md" "$stage/summary.csv" "$output/"
+# 只归档已部署项目的正式输出。部署临时目录和其他自定义目录不归档。
+if [[ $output -ef "$ROOT/out" && -f "$ROOT/out/.last-compose.yml" ]]; then
+  (
+    cd "$ROOT"
+    load_config
+    id=$(compose ps -q web) || exit 1
+    [[ -n $id ]] || die 'Web 未运行，无法归档'
+    owner=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id")
+    [[ $owner == "$(pwd -P)" ]] || die '项目目录不匹配，拒绝归档'
+    archive_reports
+  ) || log '警告：本次报表已保存在 out/，历史归档失败，请检查 Web 容器和挂载。' >&2
+fi
 if (( invalid )); then log "跳过 $invalid 行无效日志" >&2; fi
 log "报表已生成：$output/report.md、$output/summary.csv"

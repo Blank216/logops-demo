@@ -3,8 +3,10 @@ set -Eeuo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")"
 source conf/common.sh
 
-usage() { printf '用法：./init.sh [--help]\n'; }
+usage() { printf '用法：./init.sh [--refresh-sample] [--help]\n'; }
+refresh=0
 case "${1-}" in
+  --refresh-sample) refresh=1; shift ;;
   --help) usage; exit 0 ;;
   '') ;;
   *) usage >&2; exit 2 ;;
@@ -20,11 +22,16 @@ docker info >/dev/null || die '当前账号无法访问 Docker，请联系老师
 log '[2/4] 准备目录和样例'
 mkdir -p data/logs out conf
 chmod 755 data/logs out
-if [[ ! -s data/logs/sample.log ]]; then
+if (( refresh )) || [[ ! -s data/logs/sample.log ]]; then
   sample=$(mktemp data/logs/.sample.XXXXXX)
   trap 'rm -f -- "$sample"' EXIT
   awk -f conf/generate-sample.awk > "$sample"
   chmod 644 "$sample"
+  if (( refresh )) && [[ -s data/logs/sample.log ]]; then
+    backup=$(mktemp data/logs/sample.log.bak.XXXXXX)
+    cp data/logs/sample.log "$backup"
+    log "原样例已备份到 $backup"
+  fi
   mv -f -- "$sample" data/logs/sample.log
   log '已生成 100000 行样例日志'
 fi

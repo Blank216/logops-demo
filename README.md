@@ -2,6 +2,8 @@
 
 LogOps 用 Bash 和 AWK 分析 Nginx 访问日志，生成 Markdown 报告和 CSV 数据表。浏览器端的看板读取 CSV，展示请求量、独立 IP、热门路径、错误比例和分时访问趋势。遇到服务中断，巡检脚本会记录异常并返回非零退出码。
 
+公开提交按教学阶段重排，原始日期见提交正文。
+
 ## 设计原理
 
 项目把日志分析放在 Linux 宿主机上，把网页服务放在一个 Nginx 容器中。两端通过挂载目录交换文件。这样既能直接用命令行核对原始记录，也能让浏览器查看同一批统计结果，无需维护数据库和后端 API。
@@ -40,6 +42,7 @@ bash offline/load.sh
 
 - `COMPOSE_PROJECT_NAME` 决定镜像、容器、网络和卷的命名前缀。
 - `WEB_PORT` 是浏览器访问的宿主机端口，映射到容器内的 `CONTAINER_PORT`，后者默认是 8080。
+- `PUBLIC_HOST` 可填公网 IPv4 或域名，不带协议和端口，仅用于拼接部署提示。留空时显示 `http://<公网地址>:分配端口/`，不会联网查询地址。
 - `BASE_IMAGE` 默认为 `nginx:alpine`。`APP_PASSWORD` 是预留值，当前看板没有登录功能。请限制访问范围，使用样例或脱敏日志。
 
 使用 `--sample` 可以在重复部署时继续展示十万行样例。若不安装定时任务，将第三条命令换成 `./deploy.sh --sample --no-cron`，已有任务不受影响。完成镜像导入后也可运行 `./deliver.sh`，自动执行初始化和默认部署。
@@ -78,11 +81,23 @@ docker compose ps
 | `./data/logs` | `/var/log/logops` | 可写，保存访问日志 |
 | `./out` | `/usr/share/nginx/html/report` | 只读，供网页读取报告和 CSV |
 | `./conf` | `/etc/logops` | 只读，提供配置文件 |
-| `nginx-cache` | `/var/cache/nginx` | 命名卷，保存缓存 |
+| `report-history` | `/var/lib/logops/history` | 命名卷，按批次保存历史报告和 CSV |
+
+容器启动时优先读取挂载目录中的 `nginx.conf.template`，文件缺失时使用镜像内的模板。修改模板后执行 `docker compose restart web` 生效。网页与启动脚本仍在构建时复制，修改后需要重新部署。
+
+#### 历史报表
+
+部署脚本发布最新报表时，把 Markdown 和 CSV 复制到同一批次目录，以 UTC 时间和随机后缀命名。首次部署前的分析只写宿主机。成功部署后，手动分析到本项目的 `out/` 和定时报表也会尝试归档。Web 停止时仍保留最新文件，并提示归档失败。自定义输出目录不归档。
+
+```bash
+docker compose exec -T web ls -R /var/lib/logops/history
+```
+
+历史文件不通过网页公开，也不会自动清理。请关注磁盘容量。`docker compose down` 保留历史卷，`docker compose down -v` 会删除它。
 
 ### 数据与巡检
 
-`conf/generate-sample.awk` 生成可重复验证的十万行日志。`check.sh` 检查磁盘、内存、容器状态和 HTTP 健康端点。磁盘与内存的默认告警阈值分别为 80% 和 90%，可用 `--disk`、`--mem` 调整。发现异常时写入 `out/alert.log` 并返回 1。
+`conf/generate-sample.awk` 生成可重复验证的十万行日志。20 个路径按固定权重分配，前两名分别为 18000 和 13500 次。按小时分配请求，凌晨 4 时最低，晚间 20 时最高。普通初始化会复用现有样例；更新旧项目后执行 `./init.sh --refresh-sample` 备份并重新生成样例，再运行 `./deploy.sh --sample`。`check.sh` 检查磁盘、内存、容器状态和 HTTP 健康端点。磁盘与内存的默认告警阈值分别为 80% 和 90%，可用 `--disk`、`--mem` 调整。发现异常时写入 `out/alert.log` 并返回 1。
 
 `deliver.sh` 用绝对路径注册当前用户的定时任务，输出追加到 `out/cron.log`。每 5 分钟执行一次巡检，每天按服务器本地时间 01:10 生成报告。默认部署和定时报表优先使用非空的 `access.log`，否则读取样例。
 

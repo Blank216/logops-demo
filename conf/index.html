@@ -83,7 +83,7 @@ async function load(){
   }
  }
  const peak=Math.max(...rows.hour.map(x=>x[1]))
- el('peak').textContent='每小时最高 '+fmt(peak)+' 次 · 按日志当地时间'
+ el('peak').textContent=peak?'峰值 '+rows.hour.find(([,n])=>n===peak)[0]+' · '+fmt(peak)+' 次（日志当地时间）':'暂无请求'
  for(const [hour,n] of rows.hour){
   const bar=add(el('hours'),'u')
   bar.title=hour+' · '+fmt(n)
