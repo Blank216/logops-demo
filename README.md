@@ -1,10 +1,34 @@
 # LogOps 访问日志分析服务
 
-在 Linux 上用 Bash 分析 Nginx 日志，用 Docker Compose 部署单容器报告服务。看板直接读取 CSV，无需数据库或外网。
+LogOps 用 Bash 和 AWK 分析 Nginx 访问日志，生成 Markdown 报告和 CSV 数据表。浏览器端的看板读取 CSV，展示请求量、独立 IP、热门路径、错误比例和分时访问趋势。遇到服务中断，巡检脚本会记录异常并返回非零退出码。
 
-## 从克隆到访问
+## 设计原理
 
-在老师指定的工作区克隆仓库，进入项目。请使用本组账号，确认能访问 Docker、Compose v2 和本地 Nginx Alpine 镜像。首次初始化会读取 COMPOSE_PROJECT_NAME 与 WEB_PORT，缺少时按提示输入老师分配的项目名和端口。复用已有 .env 时请核对屏幕输出。仓库附带 Linux amd64 的 nginx:alpine 镜像（Nginx 1.31.9）。首次初始化前先执行以下导入命令。已有不同版本的同名镜像时脚本会停止，避免覆盖。已有 .env 时请确认 BASE_IMAGE=nginx:alpine。\n\n    bash offline/load.sh\n\n导入后按以下三步运行。网页代码在 conf/index.html 中，部署时本地构建，无需 docker pull。
+项目把日志分析放在 Linux 宿主机上，把网页服务放在一个 Nginx 容器中。两端通过挂载目录交换文件。这样既能直接用命令行核对原始记录，也能让浏览器查看同一批统计结果，无需维护数据库和后端 API。
+
+```text
+用户请求 → Nginx → data/logs/access.log ─┐
+                                        ├→ analyze.sh → out/report.md   → 阅读明细
+样例生成器 ──────→ data/logs/sample.log ─┘              → out/summary.csv → 网页看板
+```
+
+每次分析只读取一份日志。看板展示最近一次分析的结果，新增请求要等下次分析后才会计入。健康探针访问 `/healthz` 时不写入访问日志，避免巡检流量影响统计。
+
+## 快速开始
+
+使用 Linux x86_64 主机，准备 Git、Bash、AWK、gzip、sha256sum、curl、flock、ss 等工具。当前用户需能访问 Docker 和 Compose v2。默认部署还需要可用的 crontab 和运行中的 cron 或 crond 服务。
+
+### 1. 克隆仓库并导入镜像
+
+```bash
+git clone https://github.com/Blank216/logops-demo.git logops
+cd logops
+bash offline/load.sh
+```
+
+仓库包含 Linux amd64 的 `nginx:alpine` 镜像分卷。导入脚本先核对每个分卷的 SHA256，再合并解压并交给 Docker 加载。镜像 ID 相同会跳过导入，同名但 ID 不同会停止，避免覆盖其他组的镜像。完成克隆后，导入和构建均可离线进行。
+
+### 2. 初始化、分析与部署
 
 ```bash
 ./init.sh
@@ -12,52 +36,97 @@
 ./deploy.sh --sample
 ```
 
-在电脑浏览器打开 http://服务器公网地址:本组端口/ 。服务器终端的 127.0.0.1 仅供本机自测。首次部署前确认老师允许写本用户的 crontab，默认需要正在运行的 cron 或 crond。若不允许或仅演示 Web，第三条改用 `./deploy.sh --sample --no-cron`，不会新增或删除任务。样例参数只影响本次部署，定时报表仍优先分析实时日志。详细演示见 [命令卡](DEMO.txt)。原设计报告和截图记录的是 Linux 验收，云端需单独验证。
+首次初始化会读取环境变量，缺少时按提示输入项目名和分配端口。多组共用服务器时，每组应使用独立的项目名和宿主机端口。已有 `.env` 会保留，重复初始化不会重置密码。
 
-## 脚本和数据
+- `COMPOSE_PROJECT_NAME` 决定镜像、容器、网络和卷的命名前缀。
+- `WEB_PORT` 是浏览器访问的宿主机端口，映射到容器内的 `CONTAINER_PORT`，后者默认是 8080。
+- `BASE_IMAGE` 默认为 `nginx:alpine`。`APP_PASSWORD` 是预留值，当前看板没有登录功能。请限制访问范围，使用样例或脱敏日志。
 
-| 命令 | 用途 |
+使用 `--sample` 可以在重复部署时继续展示十万行样例。若不安装定时任务，将第三条命令换成 `./deploy.sh --sample --no-cron`，已有任务不受影响。完成镜像导入后也可运行 `./deliver.sh`，自动执行初始化和默认部署。
+
+### 3. 查看运行结果
+
+```bash
+docker compose ps
+./check.sh
+```
+
+容器状态应为 `healthy`。用浏览器打开 `http://服务器地址:分配端口/`，例如宿主机端口为 8080 时，可在服务器上执行 `curl -fsS http://127.0.0.1:8080/healthz`，预期返回 `ok`。
+
+## 各角色负责的功能与实现
+
+### 组长 / 架构
+
+按日志输入、统计分析、报表发布和巡检四个环节划分任务，统一脚本参数、目录和退出码。分析脚本只需接收日志路径并写出两份约定格式的文件，网页开发和日志分析就能分别测试。集成时用同一份样例核对终端统计、报表和网页上的数字。
+
+### 脚本开发 A
+
+`init.sh` 检查依赖与 Docker 权限，准备目录，校验项目名和端口，首次创建权限为 600 的 `.env`。`deploy.sh` 在构建前核对项目归属，在新项目首次部署时检查端口占用。服务通过健康检查后，脚本先将报告写入临时目录，再发布到 `out/`。若更新容器后部署失败，脚本会尝试用旧镜像和配置恢复服务。
+
+### 脚本开发 B
+
+`analyze.sh` 用 AWK 从 Nginx common 或 combined 格式的日志中提取 IP、请求路径、时间和状态码。脚本跳过并统计无效行，按 IP 去重，用排序和计数得到访问量最高的路径。URL 保留查询串，访问次数相同时按 URL 字节序排列。
+
+`out/report.md` 包含请求总量与有效性、独立 IP、热门 URL、状态码分布、5xx 明细和小时趋势。5xx 明细保留原始行号，便于回查。小时统计把日志当地时间相同小时的请求汇总到一起。`out/summary.csv` 带 UTF-8 BOM，供看板读取和电子表格导入。
+
+### 容器与镜像
+
+`Dockerfile` 将网页、配置模板和启动脚本打入镜像，用非 root 的 nginx 用户运行服务。`compose.yml` 定义端口映射、项目网络、挂载和健康检查。容器内用 wget 检测服务，部署脚本在 Compose 等待健康状态后再用 curl 检查宿主机端口。
+
+| 宿主机目录或卷 | 容器内路径 | 用途 |
+|---|---|---|
+| `./data/logs` | `/var/log/logops` | 可写，保存访问日志 |
+| `./out` | `/usr/share/nginx/html/report` | 只读，供网页读取报告和 CSV |
+| `./conf` | `/etc/logops` | 只读，提供配置文件 |
+| `nginx-cache` | `/var/cache/nginx` | 命名卷，保存缓存 |
+
+### 数据与巡检
+
+`conf/generate-sample.awk` 生成可重复验证的十万行日志。`check.sh` 检查磁盘、内存、容器状态和 HTTP 健康端点。磁盘与内存的默认告警阈值分别为 80% 和 90%，可用 `--disk`、`--mem` 调整。发现异常时写入 `out/alert.log` 并返回 1。
+
+`deliver.sh` 用绝对路径注册当前用户的定时任务，输出追加到 `out/cron.log`。每 5 分钟执行一次巡检，每天按服务器本地时间 01:10 生成报告。默认部署和定时报表优先使用非空的 `access.log`，否则读取样例。
+
+| 操作 | 命令 |
 |---|---|
-| `./init.sh` | 检查依赖，创建目录和 10 万行样例，首次生成权限为 600 的 `.env` |
-| `./analyze.sh --log FILE [--top N] [--out DIR]` | 从 Nginx common 或 combined 日志生成 `report.md` 和 `summary.csv` |
-| `./deploy.sh` | 离线构建、等待 Web 健康、出报告并注册 cron。失败时尝试恢复原容器 |
-| `./check.sh [--disk N] [--mem N]` | 检查磁盘、内存、容器和 HTTP 端口。任何告警写入 `out/alert.log`，返回 1 |
-| `./deliver.sh` | 串行执行初始化和部署 |
-| `./deliver.sh --check` / `--report` | 定时任务入口，也可手动触发 |
-| `./deliver.sh --install-cron` / `--remove-cron` | 安装或撤回该目录的 cron 任务，保留用户的其他任务 |
+| 手动巡检或更新报表 | `./deliver.sh --check` 或 `./deliver.sh --report` |
+| 安装或移除本目录的任务 | `./deliver.sh --install-cron` 或 `./deliver.sh --remove-cron` |
+| 查看当前用户的定时任务 | `crontab -l` |
 
-五个脚本均支持 `--help`。错误用法返回 2。成功返回 0，运行错误返回非零。分析的三个路径按调用者的目录解释。默认报告目录是仓库的 `out/`。
+### 测试与文档
 
-- `data/logs/access.log` 是 Nginx 实时日志。部署和 cron 在实时日志为空时用 `sample.log` 演示。健康探针不记入访问日志。
-- `out/report.md` 展示总请求、独立 IP、TOP URL、各 HTTP 状态码、逐条 5xx 和 24 小时趋势。`out/summary.csv` 是带 UTF-8 BOM 的 CSV。时段以原日志当地小时统计，URL 保留查询串，访问次数相同时按 URL 字节序排序。
-- `out/cron.log` 记录每 5 分钟巡检和每天 服务器本地时间 01:10 的报告任务输出。离线运行无需外部服务。
-- 用 `.env` 设置两个端口、Compose 项目名和基础镜像。随机密码是课程要求的预留值，当前没有数据库或登录模块。报告供受信任的课程演示网络查看，请使用样例或脱敏日志。
-- 用 `docker compose down` 停止服务。若同时结束定时巡检，执行 `./deliver.sh --remove-cron`。同机运行多个副本时，给每个副本配置不同的 `COMPOSE_PROJECT_NAME` 和 `WEB_PORT`。
+根据样例的已知分布和实际服务状态编写验收清单。先验证脚本能重复执行，再独立统计原始日志，与报表和看板对照。最后模拟故障，确认告警、恢复和持久化均符合预期。
 
-## 验收步骤
-
-| 项目 | Linux 验收 |
+| 验收项 | 验证方法与预期结果 |
 |---|---|
-| 仓库和权限 | `git log --oneline -5`，`git ls-files -s`，五个主脚本模式为 `100755` |
-| 初始化与依赖 | 连跑两次 `./init.sh`，对比 `sha256sum .env`，第二次提示“已存在，跳过”。用缺少 Docker 的 PATH 验证返回 1 |
-| 参数 | `./analyze.sh --help`，执行 `./analyze.sh --log` 后 `echo $?` 应为 2 |
-| 指标 | `wc -l < data/logs/sample.log` 得 100000。`cut -d' ' -f1 data/logs/sample.log | sort -u | wc -l` 得 500。`awk '$9 ~ /^5/ {n++} END {print n+0}' data/logs/sample.log` 得 5000 |
-| 文件 | 查看 `out/report.md` 六类指标，用 Excel 打开或导入 `out/summary.csv` |
-| 镜像、身份和健康 | `docker compose config -q`，`docker compose images`，`docker compose exec -T web whoami`，`docker compose ps`，在浏览器打开首页和 `/healthz` |
-| 持久化 | `docker inspect "$(docker compose ps -q web)" --format '{{json .Mounts}}'`。访问首页后记录日志与报告哈希，再重启、等到健康并重新计算 |
-| 告警 | `docker compose stop web`，运行 `./check.sh` 后查看退出码 1 和 `tail out/alert.log`，最后执行 `docker compose start web` 恢复 |
-| 一键部署 | 在新克隆中执行 `time ./deliver.sh`，检查首页、两份报告、`crontab -l`；必要时先停止原运行实例以释放端口 |
+| 初始化 | 连续执行两次 `./init.sh`，每次运行后执行 `sha256sum .env`，两次结果应一致 |
+| 参数处理 | 执行 `./analyze.sh --log` 后立即执行 `echo $?`，缺少参数值应返回 2 |
+| 日志总量 | `wc -l < data/logs/sample.log` 应输出 100000 |
+| 独立 IP | `cut -d' ' -f1 data/logs/sample.log \| sort -u \| wc -l` 应输出 500 |
+| 状态码 | 样例应有 85000 次 200、10000 次 404 和 5000 次 500，5xx 占比为 5% |
+| 服务身份 | `docker compose exec -T web whoami` 应输出 `nginx` |
+| 故障与恢复 | 在练习环境执行 `docker compose stop web`，巡检应返回 1。执行 `docker compose start web`，等待健康后再巡检，其他指标正常时返回 0 |
+| 持久化 | 重启前后分别运行 `sha256sum data/logs/sample.log out/report.md out/summary.csv`，期间未重新分析时，三项哈希应分别一致 |
 
-## 演示
+## 小组分工
 
-| 操作 |
-|---|
-| 展示 clone、`git log`、目录和上方三条命令 |
-| 两次初始化、比较 `.env` 哈希 |
-| 分析样例，打开两份报告，抽查总量、独立 IP、5xx |
-| 部署至 healthy，打开浏览器与健康端点 |
-| 停容器，检查返回码和告警，重新部署 |
-| 展示挂载与持久化，说明脚本职责、单 Web 容器和磁盘/内存阈值的选择 |
+一人可兼任多个岗位，每个岗位均需有人负责。
 
-设计、问题复盘、验收证据和答辩要点见 [设计报告](docs/design-report.md)。
+| 角色 | 主要职责 | 对应模块 |
+|---|---|---|
+| 组长 / 架构 | 拆分任务、把控进度、评审提交、对外沟通 | 整体 |
+| 脚本开发 A | init.sh、deploy.sh 与参数解析、错误处理 | M1、M5 |
+| 脚本开发 B | analyze.sh 的指标算法与报表格式 | M2 |
+| 容器与镜像 | Dockerfile、compose.yml、卷与网络、健康检查 | M3、M4 |
+| 数据与巡检 | 日志准备、check.sh、crontab、告警规则 | M5 |
+| 测试与文档 | 验收清单逐项测试、README、报告、演示材料 | 全部 |
 
+### 成员分工表
+
+| 姓名 | 学号 | 角色 | 负责模块 |
+|---|---|---|---|
+| | | 组长 / 架构 | 整体 |
+| | | 脚本开发 A | M1、M5 |
+| | | 脚本开发 B | M2 |
+| | | 容器与镜像 | M3、M4 |
+| | | 数据与巡检 | M5 |
+| | | 测试与文档 | 全部 |
